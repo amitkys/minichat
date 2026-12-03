@@ -1,102 +1,98 @@
-import Image, { type ImageProps } from "next/image";
-import { Button } from "@repo/ui/button";
-import styles from "./page.module.css";
+"use client";
 
-type Props = Omit<ImageProps, "src"> & {
-  srcLight: string;
-  srcDark: string;
-};
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createRoom,
+  joinRoomByPasscode,
+  saveStoredSession,
+} from "@/lib/api";
 
-const ThemeImage = (props: Props) => {
-  const { srcLight, srcDark, ...rest } = props;
+export default function HomePage() {
+  const router = useRouter();
+  const [busy, setBusy] = useState<"create" | "join" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleStartNewChat() {
+    setError(null);
+    const input = window.prompt(
+      "How many people can join this chat? (2 or more)",
+      "2"
+    );
+    if (input === null) return;
+
+    const count = Math.floor(Number(input.trim()));
+    if (!Number.isFinite(count) || count < 2 || count > 50) {
+      setError("Please enter a number between 2 and 50.");
+      return;
+    }
+
+    setBusy("create");
+    try {
+      const res = await createRoom(count);
+      saveStoredSession(res.roomId, {
+        token: res.participant.token,
+        participantId: res.participant.id,
+        name: res.participant.name,
+      });
+      router.push(`/c/${res.roomId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start chat");
+      setBusy(null);
+    }
+  }
+
+  async function handleJoinChat() {
+    setError(null);
+    const input = window.prompt("Enter the 4-digit passcode:");
+    if (input === null) return;
+
+    const pin = input.replace(/\D/g, "").slice(0, 4);
+    if (pin.length !== 4) {
+      setError("Passcode must be 4 digits.");
+      return;
+    }
+
+    setBusy("join");
+    try {
+      const res = await joinRoomByPasscode(pin);
+      saveStoredSession(res.roomId, {
+        token: res.participant.token,
+        participantId: res.participant.id,
+        name: res.participant.name,
+      });
+      router.push(`/c/${res.roomId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join chat");
+      setBusy(null);
+    }
+  }
 
   return (
-    <>
-      <Image {...rest} src={srcLight} className="imgLight" />
-      <Image {...rest} src={srcDark} className="imgDark" />
-    </>
-  );
-};
-
-export default function Home() {
-  return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <ThemeImage
-          className={styles.logo}
-          srcLight="turborepo-dark.svg"
-          srcDark="turborepo-light.svg"
-          alt="Turborepo logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol>
-          <li>
-            Get started by editing <code>apps/web/app/page.tsx</code>
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
-
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new/clone?demo-description=Learn+to+implement+a+monorepo+with+a+two+Next.js+sites+that+has+installed+three+local+packages.&demo-image=%2F%2Fimages.ctfassets.net%2Fe5382hct74si%2F4K8ZISWAzJ8X1504ca0zmC%2F0b21a1c6246add355e55816278ef54bc%2FBasic.png&demo-title=Monorepo+with+Turborepo&demo-url=https%3A%2F%2Fexamples-basic-web.vercel.sh%2F&from=templates&project-name=Monorepo+with+Turborepo&repository-name=monorepo-turborepo&repository-url=https%3A%2F%2Fgithub.com%2Fvercel%2Fturborepo%2Ftree%2Fmain%2Fexamples%2Fbasic&root-directory=apps%2Fdocs&skippable-integrations=1&teamSlug=vercel&utm_source=create-turbo"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            href="https://turborepo.dev/docs?utm_source"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.secondary}
-          >
-            Read our docs
-          </a>
-        </div>
-        <Button appName="web" className={styles.secondary}>
-          Open alert
-        </Button>
-      </main>
-      <footer className={styles.footer}>
-        <a
-          href="https://vercel.com/templates?search=turborepo&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+    <main className="flex-1 flex flex-col items-center justify-center px-6">
+      <div className="w-full max-w-xs flex flex-col items-center gap-4">
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={handleStartNewChat}
+          className="w-full rounded-2xl bg-[#00a884] px-6 py-3.5 text-sm font-medium text-[#0b141a] transition hover:bg-[#06cf9c] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
         >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          href="https://turborepo.dev?utm_source=create-turbo"
-          target="_blank"
-          rel="noopener noreferrer"
+          {busy === "create" ? "Starting..." : "Start New Chat"}
+        </button>
+
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={handleJoinChat}
+          className="w-full rounded-2xl border border-[#2a3942] bg-[#202c33] px-6 py-3.5 text-sm font-medium text-[#e9edef] transition hover:bg-[#2a3942] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
         >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to turborepo.dev →
-        </a>
-      </footer>
-    </div>
+          {busy === "join" ? "Joining..." : "Join Chat"}
+        </button>
+
+        {error && (
+          <p className="text-center text-xs text-rose-400 pt-1">{error}</p>
+        )}
+      </div>
+    </main>
   );
 }
