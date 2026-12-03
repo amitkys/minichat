@@ -1,0 +1,20 @@
+{
+  "name": "api",
+  "version": "1.0.50",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "check-types": "tsc --noEmit",
+    "build": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "^1.4.3",
+    "elysia": "latest"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "bun-types": "latest",
+    "wrangler": "^4.171.0"
+  },
+  "module": "src/index.js"
+}
