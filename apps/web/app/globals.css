@@ -28,6 +28,15 @@ body {
   animation: typing-bounce 1.2s infinite ease-in-out;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Subtle dark scrollbar */
 ::-webkit-scrollbar {
   width: 5px;

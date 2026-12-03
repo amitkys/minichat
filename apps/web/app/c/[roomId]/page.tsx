@@ -699,7 +699,7 @@ function ChatRoomContent() {
   // Active Chat Room
   return (
     <div
-      className="flex flex-col h-dvh bg-[#0b141a] text-[#e9edef] relative"
+      className="flex flex-col h-dvh overflow-hidden bg-[#0b141a] text-[#e9edef] relative"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -776,7 +776,7 @@ function ChatRoomContent() {
       </header>
 
       {/* Messages area */}
-      <main className="flex-1 overflow-y-auto px-3 py-3">
+      <main className="flex-1 overflow-y-auto no-scrollbar px-3 py-3">
         <div className="max-w-3xl mx-auto space-y-1.5">
           {messages.map((msg) => {
             if (msg.type === "system") {
