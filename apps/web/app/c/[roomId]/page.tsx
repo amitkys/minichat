@@ -629,16 +629,19 @@ function ChatRoomContent() {
           <form onSubmit={handleUnlockWithPasscode} className="space-y-4">
             <input
               id="gate-pin"
-              type="text"
+              type="tel"
               inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="one-time-code"
               maxLength={4}
               autoFocus
+              disabled={gateLoading}
               value={gatePin}
               onChange={(e) =>
                 setGatePin(e.target.value.replace(/\D/g, "").slice(0, 4))
               }
               placeholder="• • • •"
-              className="w-full rounded-xl border border-[#2a3942] bg-[#111b21] px-4 py-3 text-center text-2xl tracking-[0.5em] text-[#e9edef] placeholder:text-[#8696a0]/50 placeholder:tracking-[0.35em] focus:border-[#00a884] focus:outline-none"
+              className="w-full rounded-xl border border-[#2a3942] bg-[#111b21] px-4 py-3 text-center text-2xl tracking-[0.5em] text-[#e9edef] placeholder:text-[#8696a0]/50 placeholder:tracking-[0.35em] focus:border-[#00a884] focus:outline-none disabled:opacity-60"
             />
 
             {gateError && (
@@ -648,8 +651,9 @@ function ChatRoomContent() {
             <button
               type="submit"
               disabled={gateLoading || gatePin.length !== 4}
-              className="w-full rounded-xl bg-[#00a884] px-4 py-2.5 text-sm font-medium text-[#0b141a] transition hover:bg-[#06cf9c] disabled:opacity-50 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00a884] px-4 py-2.5 text-sm font-medium text-[#0b141a] transition hover:bg-[#06cf9c] disabled:opacity-50 cursor-pointer"
             >
+              {gateLoading && <Loader2 className="h-4 w-4 animate-spin" />}
               {gateLoading ? "Joining..." : "Join"}
             </button>
           </form>
@@ -680,7 +684,9 @@ function ChatRoomContent() {
           </div>
           <button
             type="button"
-            onClick={() => router.push("/")}
+            onClick={() => {
+              window.location.href = "/";
+            }}
             className="w-full rounded-xl bg-[#00a884] px-4 py-2.5 text-sm font-medium text-[#0b141a] transition hover:bg-[#06cf9c] cursor-pointer"
           >
             Home
