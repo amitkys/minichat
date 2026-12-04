@@ -26,6 +26,8 @@ export interface ChatMessage {
   imageName?: string;
   imageSize?: number;
   replyTo?: ReplyPreview;
+  deliveredTo?: string[];
+  readBy?: string[];
   createdAt: number;
 }
 
@@ -52,8 +54,15 @@ export interface CreateOrJoinResponse {
   };
 }
 
+export interface ReceiptUpdate {
+  messageId: string;
+  deliveredTo: string[];
+  readBy: string[];
+}
+
 export type ServerWsEvent =
   | { type: "message"; message: ChatMessage }
+  | { type: "receipts"; updates: ReceiptUpdate[] }
   | { type: "presence"; participants: PublicParticipant[] }
   | {
       type: "typing";

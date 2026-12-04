@@ -51,6 +51,8 @@ export interface ChatMessage {
   imageName?: string;
   imageSize?: number;
   replyTo?: ReplyPreview;
+  deliveredTo?: string[];
+  readBy?: string[];
   createdAt: number;
 }
 
@@ -62,8 +64,15 @@ export interface ImageMeta {
   chunkCount: number;
 }
 
+export interface ReceiptUpdate {
+  messageId: string;
+  deliveredTo: string[];
+  readBy: string[];
+}
+
 export type ServerWsEvent =
   | { type: "message"; message: ChatMessage }
+  | { type: "receipts"; updates: ReceiptUpdate[] }
   | { type: "presence"; participants: PublicParticipant[] }
   | {
       type: "typing";
@@ -82,5 +91,7 @@ export type ClientWsEvent =
   | { type: "chat"; text: string; replyToId?: string }
   | { type: "typing"; isTyping: boolean }
   | { type: "presence"; online: boolean }
+  | { type: "ack"; messageId: string; status: "delivered" | "read" }
+  | { type: "ack_all_read" }
   | { type: "ping" };
 

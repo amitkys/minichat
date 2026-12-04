@@ -18,7 +18,10 @@ import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
+  BellOff,
   Check,
+  CheckCheck,
   Copy,
   Download,
   ImagePlus,
@@ -180,6 +183,7 @@ function ChatRoomContent() {
 
   // UI modals / feedback
   const [copiedPin, setCopiedPin] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [endingSession, setEndingSession] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{
@@ -193,6 +197,36 @@ function ChatRoomContent() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const meRef = useRef<{ id: string; name: string } | null>(null);
+  const notificationsEnabledRef = useRef(false);
+
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+
+  useEffect(() => {
+    notificationsEnabledRef.current = notificationsEnabled;
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    let active = true;
+    async function syncNotificationPref() {
+      await Promise.resolve();
+      if (!active || typeof window === "undefined") return;
+      const saved = window.localStorage.getItem("hush_notifications_enabled");
+      if (
+        saved === "true" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        setNotificationsEnabled(true);
+      }
+    }
+    void syncNotificationPref();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadRoom = useCallback(
     async (activeToken: string) => {
@@ -292,6 +326,55 @@ function ChatRoomContent() {
             if (prev.some((m) => m.id === parsed.message.id)) return prev;
             return [...prev, parsed.message];
           });
+
+          const msg = parsed.message;
+          if (msg.type !== "system" && msg.senderId !== meRef.current?.id) {
+            const isActiveOnScreen =
+              typeof document !== "undefined" &&
+              !document.hidden &&
+              document.hasFocus();
+
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: "ack",
+                  messageId: msg.id,
+                  status: isActiveOnScreen ? "read" : "delivered",
+                })
+              );
+            }
+
+            if (
+              !isActiveOnScreen &&
+              notificationsEnabledRef.current &&
+              typeof Notification !== "undefined" &&
+              Notification.permission === "granted"
+            ) {
+              const notif = new Notification("Hush", {
+                body: `${msg.senderName} has something to listen`,
+                tag: `hush-${roomId}`,
+              });
+              notif.onclick = () => {
+                window.focus();
+                notif.close();
+              };
+            }
+          }
+        } else if (parsed.type === "receipts") {
+          const updateMap = new Map(
+            parsed.updates.map((u) => [u.messageId, u])
+          );
+          setMessages((prev) =>
+            prev.map((m) => {
+              const upd = updateMap.get(m.id);
+              if (!upd) return m;
+              return {
+                ...m,
+                deliveredTo: upd.deliveredTo,
+                readBy: upd.readBy,
+              };
+            })
+          );
         } else if (parsed.type === "presence") {
           setParticipants(parsed.participants);
         } else if (parsed.type === "typing") {
@@ -340,7 +423,9 @@ function ChatRoomContent() {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify({ type: "presence", online }));
-      if (!online) {
+      if (online) {
+        ws.send(JSON.stringify({ type: "ack_all_read" }));
+      } else {
         ws.send(JSON.stringify({ type: "typing", isTyping: false }));
       }
     }
@@ -406,6 +491,32 @@ function ChatRoomContent() {
       .map((id) => participantMap[id])
       .filter((p): p is PublicParticipant => Boolean(p));
   }, [typingIds, participantMap, me?.id]);
+
+  const unreadCount = useMemo(() => {
+    if (!me) return 0;
+    let count = 0;
+    for (const msg of messages) {
+      if (
+        msg.type !== "system" &&
+        msg.senderId !== me.id &&
+        !msg.readBy?.includes(me.id)
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [messages, me]);
+
+  useEffect(() => {
+    if (phase === "active" && unreadCount > 0) {
+      document.title = `(${unreadCount}) Hush`;
+    } else {
+      document.title = "Hush";
+    }
+    return () => {
+      document.title = "Hush";
+    };
+  }, [phase, unreadCount]);
 
   // Auto-scroll to latest message or typing bubble
   useEffect(() => {
@@ -563,6 +674,31 @@ function ChatRoomContent() {
       URL.revokeObjectURL(objectUrl);
     } catch {
       window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  async function handleToggleNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setComposerError("Notifications are not supported in this browser.");
+      return;
+    }
+
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false);
+      window.localStorage.setItem("hush_notifications_enabled", "false");
+      return;
+    }
+
+    let permission = Notification.permission;
+    if (permission === "default") {
+      permission = await Notification.requestPermission();
+    }
+
+    if (permission === "granted") {
+      setNotificationsEnabled(true);
+      window.localStorage.setItem("hush_notifications_enabled", "true");
+    } else {
+      setComposerError("Notification permission was denied in browser settings.");
     }
   }
 
@@ -764,14 +900,42 @@ function ChatRoomContent() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowEndConfirm(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/70 px-3 py-1 text-xs text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition cursor-pointer"
-          >
-            <Power className="h-3 w-3" />
-            End
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleNotifications}
+              title={
+                notificationsEnabled
+                  ? "Notifications enabled (click to mute)"
+                  : "Enable notifications"
+              }
+              aria-label={
+                notificationsEnabled
+                  ? "Disable notifications"
+                  : "Enable notifications"
+              }
+              className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
+                notificationsEnabled
+                  ? "border-[#00a884]/50 bg-[#00a884]/15 text-[#00a884]"
+                  : "border-[#2a3942] bg-[#111b21] text-[#8696a0] hover:text-[#e9edef]"
+              }`}
+            >
+              {notificationsEnabled ? (
+                <Bell className="h-3.5 w-3.5" />
+              ) : (
+                <BellOff className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowEndConfirm(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/70 px-3 py-1 text-xs text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition cursor-pointer"
+            >
+              <Power className="h-3 w-3" />
+              End
+            </button>
+          </div>
         </div>
       </header>
 
@@ -895,11 +1059,43 @@ function ChatRoomContent() {
                     )}
 
                     <div
-                      className={`mt-0.5 text-[10px] leading-none text-[#8696a0] ${
-                        isMine ? "text-right" : "text-left"
+                      className={`mt-0.5 flex items-center gap-1 text-[10px] leading-none text-[#8696a0] ${
+                        isMine ? "justify-end" : "justify-start"
                       }`}
                     >
-                      {formatTime(msg.createdAt)}
+                      <span>{formatTime(msg.createdAt)}</span>
+                      {isMine &&
+                        (() => {
+                          const myId = me?.id;
+                          const isRead = Boolean(
+                            myId && msg.readBy?.some((id) => id !== myId)
+                          );
+                          const isDelivered = Boolean(
+                            myId && msg.deliveredTo?.some((id) => id !== myId)
+                          );
+                          if (isRead) {
+                            return (
+                              <CheckCheck
+                                aria-label="Read"
+                                className="h-3.5 w-3.5 text-[#53bdeb]"
+                              />
+                            );
+                          }
+                          if (isDelivered) {
+                            return (
+                              <CheckCheck
+                                aria-label="Delivered"
+                                className="h-3.5 w-3.5 text-[#8696a0]"
+                              />
+                            );
+                          }
+                          return (
+                            <Check
+                              aria-label="Sent"
+                              className="h-3.5 w-3.5 text-[#8696a0]"
+                            />
+                          );
+                        })()}
                     </div>
                   </div>
 

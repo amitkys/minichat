@@ -6,6 +6,7 @@ import type {
   ImageMeta,
   Participant,
   PublicParticipant,
+  ReceiptUpdate,
   ReplyPreview,
   RoomMeta,
   ServerWsEvent,
@@ -176,6 +177,50 @@ export class ChatRoom extends DurableObject<Env> {
       messages.splice(0, messages.length - MAX_MESSAGES);
     }
     await this.ctx.storage.put("messages", messages);
+  }
+
+  private async markMessagesForParticipant(
+    participantId: string,
+    markRead: boolean,
+    targetMessageId?: string
+  ): Promise<void> {
+    const messages = await this.getMessages();
+    const updates: ReceiptUpdate[] = [];
+    let changed = false;
+
+    for (const msg of messages) {
+      if (msg.type === "system" || msg.senderId === participantId) continue;
+      if (targetMessageId && msg.id !== targetMessageId) continue;
+
+      const deliveredTo = msg.deliveredTo ?? [msg.senderId];
+      const readBy = msg.readBy ?? [msg.senderId];
+      let msgChanged = false;
+
+      if (!deliveredTo.includes(participantId)) {
+        deliveredTo.push(participantId);
+        msgChanged = true;
+      }
+      if (markRead && !readBy.includes(participantId)) {
+        readBy.push(participantId);
+        msgChanged = true;
+      }
+
+      if (msgChanged) {
+        msg.deliveredTo = deliveredTo;
+        msg.readBy = readBy;
+        changed = true;
+        updates.push({
+          messageId: msg.id,
+          deliveredTo: [...deliveredTo],
+          readBy: [...readBy],
+        });
+      }
+    }
+
+    if (changed) {
+      await this.ctx.storage.put("messages", messages);
+      this.broadcast({ type: "receipts", updates });
+    }
   }
 
   private broadcast(event: ServerWsEvent, excludeParticipantId?: string): void {
@@ -520,6 +565,8 @@ export class ChatRoom extends DurableObject<Env> {
         imageName: imageMeta.name,
         imageSize: imageMeta.size,
         replyTo: buildReplyPreview(existingMessages, replyToId),
+        deliveredTo: [me.id],
+        readBy: [me.id],
         createdAt: Date.now(),
       };
 
@@ -591,6 +638,8 @@ export class ChatRoom extends DurableObject<Env> {
         participants: toPublicParticipants(participants),
       });
 
+      await this.markMessagesForParticipant(me.id, false);
+
       return new Response(null, {
         status: 101,
         webSocket: client,
@@ -651,6 +700,23 @@ export class ChatRoom extends DurableObject<Env> {
           participants: toPublicParticipants(participants),
         });
       }
+      if (nextOnline) {
+        await this.markMessagesForParticipant(sender.id, true);
+      }
+      return;
+    }
+
+    if (parsed.type === "ack") {
+      await this.markMessagesForParticipant(
+        sender.id,
+        parsed.status === "read",
+        parsed.messageId
+      );
+      return;
+    }
+
+    if (parsed.type === "ack_all_read") {
+      await this.markMessagesForParticipant(sender.id, true);
       return;
     }
 
@@ -680,6 +746,8 @@ export class ChatRoom extends DurableObject<Env> {
         senderName: sender.name,
         text,
         replyTo: buildReplyPreview(existingMessages, parsed.replyToId),
+        deliveredTo: [sender.id],
+        readBy: [sender.id],
         createdAt: Date.now(),
       };
 
